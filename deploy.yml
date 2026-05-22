@@ -1,0 +1,68 @@
+name: Harvest Macro Data and Deploy Dashboard
+
+on:
+  schedule:
+    - cron: '0 */3 * * *' # Automatically runs every 3 hours
+  workflow_dispatch: # Allows you to click a button to run it manually anytime
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  harvest-and-build:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code Base
+        uses: actions/checkout@v4
+
+      - name: Initialize Python Runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install System Libraries
+        run: |
+          pip install -r requirements.txt
+
+      - name: Run Data Harvester Ingestion Loop
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_PORT: "5432"
+        run: python main.py
+
+      - name: Compile Interactive HTML Dashboard File
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_PORT: "5432"
+        run: python generate_html.py
+
+      - name: Rename Output for Root Web Serving
+        run: mv dashboard.html index.html
+
+      - name: Setup Web Hosting Environment
+        uses: actions/configure-pages@v4
+
+      - name: Package Web Files
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Stream Live Website to GitHub Pages Gird
+        id: deployment
+        uses: actions/deploy-pages@v4
